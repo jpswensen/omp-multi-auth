@@ -63,5 +63,5 @@ jobs:
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --body-file report.md
           else
-            gh issue create --title "$title" --assignee tuandinh0801 --body-file report.md
+            gh issue create --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" --body-file report.md
           fi

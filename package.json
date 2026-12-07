@@ -2,7 +2,7 @@
   "name": "omp-multi-auth",
   "version": "2.0.0",
   "type": "module",
-  "description": "Headless-friendly multi-account login for omp (Oh My Pi): add, label, switch and remove Claude / ChatGPT accounts in OMP's native credential pool.",
+  "description": "Headless-friendly multi-account login for omp (Oh My Pi): add, label, switch and remove Claude / ChatGPT accounts and API keys in OMP's native credential pool, with per-account quota limits.",
   "keywords": [
     "omp-package",
     "omp-extension",

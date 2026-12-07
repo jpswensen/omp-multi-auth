@@ -3,6 +3,7 @@ import {
 	applyDefaults,
 	handleAdd,
 	handleDefault,
+	handleLimits,
 	handleList,
 	handleMenu,
 	handleRemove,
@@ -11,12 +12,17 @@ import {
 	updateStatus,
 } from "./lib/commands.ts";
 
-const SUBCOMMANDS = ["add", "login", "switch", "use", "list", "default", "rename", "remove"];
+const SUBCOMMANDS = ["add", "login", "switch", "use", "list", "limits", "default", "rename", "remove"];
+const STATUS_REFRESH_MS = 60_000;
 
 export default function multiAuth(pi: ExtensionAPI) {
+	let statusTimer: Timer | undefined;
 	pi.on("session_start", (_event, ctx) => {
 		applyDefaults(ctx);
 		updateStatus(ctx);
+		// Quota changes while idle too (other sessions, window resets).
+		if (statusTimer) ctx.clearTimer(statusTimer);
+		statusTimer = ctx.setInterval(() => updateStatus(ctx), STATUS_REFRESH_MS);
 	});
 	pi.on("session_switch", (_event, ctx) => {
 		applyDefaults(ctx);
@@ -26,7 +32,7 @@ export default function multiAuth(pi: ExtensionAPI) {
 	pi.on("agent_end", (_event, ctx) => updateStatus(ctx));
 
 	pi.registerCommand("multi-auth", {
-		description: "Manage multiple Claude / ChatGPT accounts (headless-friendly login, switch, label, remove)",
+		description: "Manage multiple Claude / ChatGPT accounts and API keys (headless-friendly login, switch, limits)",
 		getArgumentCompletions: (prefix: string) => {
 			const hits = SUBCOMMANDS.filter((s) => s.startsWith(prefix));
 			return hits.length > 0 ? hits.map((s) => ({ value: s, label: s })) : null;
@@ -46,6 +52,10 @@ export default function multiAuth(pi: ExtensionAPI) {
 				case "ls":
 				case "status":
 					return handleList(ctx);
+				case "limits":
+				case "quota":
+				case "usage":
+					return handleLimits(ctx, arg);
 				case "default":
 					return handleDefault(ctx, arg);
 				case "rename":

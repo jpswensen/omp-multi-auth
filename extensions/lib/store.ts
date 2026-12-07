@@ -1,6 +1,7 @@
 // Plugin-owned state: friendly labels and per-provider default accounts.
 // Credentials themselves live in OMP's native auth store (agent.db); this file
 // only remembers what to call each account and which one new sessions prefer.
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
@@ -61,4 +62,18 @@ export function saveState(state: MultiAuthState): void {
 export function identityKey(provider: string, id: AccountIdentity): string | undefined {
 	if (!id.accountId && !id.email) return undefined;
 	return [provider, id.accountId ?? "", id.email ?? "", id.orgId ?? "", id.projectId ?? ""].join("|");
+}
+
+/** Stable key for a stored API key. A hash, so the state file never holds the secret. */
+export function apiKeyIdentity(provider: string, key: string): string {
+	return `${provider}|key:${createHash("sha256").update(key).digest("hex").slice(0, 16)}`;
+}
+
+/** Enough of a key to tell keys apart (`sk-…a1b2`) without revealing it. */
+export function maskApiKey(key: string): string {
+	// Real keys run 30+ characters; shorter ones get less shown, so the mask never reveals most of a key.
+	if (key.length < 16) return "…";
+	const separator = key.search(/[-_]/);
+	const prefix = separator > 0 && separator < 6 ? key.slice(0, separator + 1) : "";
+	return key.length >= 24 ? `${prefix}…${key.slice(-4)}` : `${prefix}…`;
 }

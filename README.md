@@ -1,146 +1,82 @@
-# omp-multi-auth
+# omp-multi-auth (v2)
 
-Multi-account OAuth login for [omp (Oh My Pi)](https://github.com/can1357/oh-my-pi). Add, authenticate, and switch between multiple accounts per provider. OMP's built-in fallback handles rate-limit retry and model fallback.
+Multiple Claude / ChatGPT accounts in [omp (Oh My Pi)](https://github.com/can1357/oh-my-pi) ≥ 18.22. The login also works on headless machines you reach over SSH.
 
-Requires the latest omp release. Older omp versions are not supported; a daily CI job tests against the newest omp.
+This is a rewrite of [`tuandinh0801/omp-multi-auth`](https://github.com/tuandinh0801/omp-multi-auth). The original cloned each account into a fake provider (`anthropic-2`, …), and its "login" only typed `/login anthropic-2` into a hidden editor. OMP's `/login` never shows a paste-back box for those cloned ids, so logins could not finish when the browser was on another machine.
+
+Version 2 uses OMP's **native credential pool** instead. OMP 18.22 can already store several OAuth accounts per provider, rotate between them on rate limits, and pin one account to a session. This plugin adds the missing UI on top of that.
 
 ## Install
 
 ```bash
-omp install npm:omp-multi-auth
+omp install /path/to/omp-multi-auth      # links the directory
 ```
 
-Or install from GitHub:
-
-```bash
-omp install git:github.com/tuandinh0801/omp-multi-auth
-```
-
-## Features
-
-- Multiple OAuth accounts per provider
-- Switch active account with `/multi-auth switch`
-- Cross-provider model presets with `/multi-auth-preset`
-- Built-in quota checks with `/multi-auth limits`
-- Project affinity through `.omp/multi-auth.json` and `allowedSubs`
-- Labels for organizing accounts
-- Interactive TUI management
+Restart omp afterwards.
 
 ## Commands
 
-### `/multi-auth`
-
-| Command | Description |
+| Command | What it does |
 |---|---|
-| `/multi-auth` | Open account management menu |
-| `/multi-auth list` | List configured accounts |
-| `/multi-auth add` | Add an account |
-| `/multi-auth remove` | Remove an account |
-| `/multi-auth login` | Authenticate an account |
-| `/multi-auth logout` | Sign out an account |
-| `/multi-auth switch` | Switch active account/provider |
-| `/multi-auth status` | Show account and authentication status |
-| `/multi-auth limits` | Check provider quota and usage |
+| `/multi-auth` | Menu |
+| `/multi-auth add [anthropic\|openai-codex\|<provider>]` | Sign in to another account (also re-logs in an expired one) |
+| `/multi-auth switch [query]` | Use a specific account in **this session** (OMP session pin) |
+| `/multi-auth list` | Show accounts. `●` marks the one serving this session |
+| `/multi-auth default [query]` | Account new sessions start on. Run it again on the same account to clear it |
+| `/multi-auth rename [query]` | Set a friendly label such as "work" or "personal" |
+| `/multi-auth remove [query]` | Log out and delete one account |
 
-On OMP 19's legacy extension bridge, account menus use OMP's built-in selection dialog and quota checks show a progress notification.
+`query` matches a label, an email, or an org/plan name, for example `/multi-auth switch work`.
 
-### `/multi-auth-preset`
+When the current model's provider has two or more accounts, the status line shows `acct: <label or email>`.
 
-| Command | Description |
+## Logging in over SSH (headless)
+
+1. Run `/multi-auth add`, then pick Claude or ChatGPT.
+2. Open the sign-in URL shown by omp in your local browser. The plugin also
+   attempts to copy it via OSC 52 on terminals that support clipboard forwarding
+   (in tmux, enable `set -g set-clipboard on`).
+3. Approve in the browser. It then redirects to `http://localhost:…/callback?code=…`. That page fails to load because the server is on the remote machine, which is expected.
+4. Copy that **full URL** from the address bar and paste it into the dialog. If the page shows a code instead, paste the code.
+
+On a local desktop the browser opens automatically and the localhost callback completes on its own. The paste box is just ignored.
+
+**ChatGPT alternative:** choose **Device code**. You get a short code to enter at `auth.openai.com/codex/device` on any device, with no URL pasting.
+
+## How it routes
+
+* All accounts stay under the real `anthropic` / `openai-codex` providers. Claude Code / Codex request handling, usage tracking and model lists all behave exactly as they do with stock OMP.
+* With no pin, OMP chooses an account by remaining quota and fails over automatically on rate limits.
+* `switch` pins an account to the session. OMP keeps that account unless it becomes unavailable (for example, hard-rate-limited).
+* `default` re-applies a pin when each new session starts.
+
+## Files
+
+| Path | Contents |
 |---|---|
-| `/multi-auth-preset` | Open preset menu |
-| `/multi-auth-preset activate` | Activate a preset's best available entry |
-| `/multi-auth-preset <name>` | Activate preset by name |
-| `/multi-auth-preset create` | Create a preset |
-| `/multi-auth-preset list` | List presets |
-| `/multi-auth-preset toggle` | Enable or disable a preset |
-| `/multi-auth-preset remove` | Delete a preset |
+| `~/.omp/agent/agent.db` | Credentials (OMP's own store; managed by OMP) |
+| `~/.omp/agent/multi-auth.json` | This plugin's labels and per-provider defaults only |
 
-Presets select models across providers. On rate limits, requests fall through to OMP's built-in fallback.
+`PI_CODING_AGENT_DIR` overrides `~/.omp/agent`.
 
-## Project-level configuration
+## Tests
 
-Create `.omp/multi-auth.json` in a project to restrict which subscription provider names are available. `allowedSubs` is an exact allow-list; omit it to allow all configured accounts.
-
-```json
-{
-  "allowedSubs": ["openai-codex-2", "anthropic-2"]
-}
+```bash
+python3 tests/rpc_paste_login_check.py anthropic
+python3 tests/rpc_paste_login_check.py openai-codex
 ```
 
-## Supported providers
+These drive `/multi-auth add` over `omp --mode rpc` in a throwaway agent dir, with SSH simulated. Each test checks three things:
 
-### OAuth
+* the sign-in URL is shown,
+* a paste prompt appears,
+* a pasted redirect URL reaches the provider's token endpoint, which rejects the fake code as expected.
 
-| Provider | Service |
-|---|---|
-| `anthropic` | Anthropic (Claude Pro/Max) |
-| `openai-codex` | ChatGPT Plus/Pro (Codex) |
-| `github-copilot` | GitHub Copilot |
-| `kimi-code` | Kimi Code |
-| `xai-oauth` | xAI Grok OAuth |
-| `cursor` | Cursor (browser PKCE OAuth or API key) |
+Requirements: `omp` on PATH and network access.
 
-Each added Codex account (e.g. `openai-codex-2`) discovers its own model catalog using its own OAuth credentials. Run `omp models refresh` to check for newly available models. Account-specific selectors stay unchanged.
+## Dropped from v1
 
-### API key
-
-| Provider | Service |
-|---|---|
-| `openai` | OpenAI (API key) |
-| `deepseek` | DeepSeek |
-| `mistral` | Mistral |
-| `groq` | Groq |
-| `xai` | xAI (API key) |
-| `google` | Google Gemini (API key) |
-| `openrouter` | OpenRouter |
-| `together` | Together AI |
-| `fireworks` | Fireworks AI |
-| `cerebras` | Cerebras |
-| `moonshot` | Moonshot (Kimi) |
-| `zai` | Z.AI (GLM) |
-| `minimax` | MiniMax (Global) |
-| `minimax-cn` | MiniMax (China) |
-| `opencode-go` | OpenCode Go |
-| `cursor` | Cursor (dashboard API key `crsr_...` / `cursor_...` or browser sign-in) |
-
-API-key providers support full multi-account operation. Add an account with `/multi-auth add`, select the provider, then authenticate via `/multi-auth login` (or `/login <name>`) and paste your API key when prompted. Each account stores its own key independently in OMP auth storage.
-
-For `cursor`, `/multi-auth login` prompts for a dashboard API key (`crsr_...`/`cursor_...`). Submit a key to use token exchange, or leave it blank to sign in via browser PKCE OAuth. Both methods refresh automatically.
-
-## Built-in quotas
-
-Run `/multi-auth limits` to inspect quota and usage information for supported providers. This currently includes built-in quota checks for Codex and OpenCode Go providers. Results depend on provider availability and authenticated account state.
-
-OpenCode Go reports 5-hour, weekly, and monthly windows. The status line and ready/low/blocked state use the tighter of the 5-hour and weekly windows; the monthly window is shown for reference only, because an exhausted month can still serve requests when the account's "Use balance" fallback is on.
-
-Added accounts also report usage to OMP itself, so `/usage`, `omp usage`, and status lines built on OMP's usage reports show each account (for example `anthropic-2`) next to the base provider. This works for every provider OMP has a usage fetcher for. OMP caches, refreshes and invalidates these reports like any other provider's. Until OMP keeps a registered provider's reports across processes ([can1357/oh-my-pi#20030](https://github.com/can1357/oh-my-pi/pull/20030)), each new OMP process probes each added account once.
-
-## Configuration files
-
-| Scope | Path | Contents |
-|---|---|---|
-| Global | `~/.omp/agent/multi-auth.json` | Subscriptions and presets |
-| Project | `.omp/multi-auth.json` | `allowedSubs` allow-list |
-
-### Proxy or gateway endpoints
-
-An added account takes the `baseUrl` and `headers` that `~/.omp/agent/models.yml` sets for its base provider, so its requests go through the same gateway as the base account. omp-multi-auth reads `models.yaml` instead only when `models.yml` does not exist, as omp does; it never merges the two files, and `models.json` is not read. Each account still signs in with its own credential. Without a `baseUrl`, an account keeps the provider's built-in endpoints, so a provider with several API dialects (OpenCode Go) still uses the right URL for each model. A `baseUrl` replaces the endpoint for every model of that provider, and for GitHub Copilot accounts it replaces the endpoint derived from the sign-in token.
-
-```yaml
-providers:
-  anthropic:
-    baseUrl: http://127.0.0.1:8080/anthropic
-    headers:
-      x-proxy-key: example
-```
-
-With this file, `anthropic-2` and `anthropic-3` send their requests to `http://127.0.0.1:8080/anthropic` with `x-proxy-key` too. Codex accounts (`openai-codex-N`) are not covered yet. omp reads the file when it starts, so restart omp after you change it.
-
-## Credits
-
-Originally based on [`pi-multi-pass`](https://github.com/hjanuschka/pi-multi-pass).
-
-## License
-
-MIT
+* Cloned `<provider>-N` providers
+* Model presets
+* Custom quota checks (use OMP's native `/usage`)
+* Project `allowedSubs`

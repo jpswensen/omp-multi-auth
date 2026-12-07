@@ -1,27 +1,17 @@
 {
   "name": "omp-multi-auth",
-  "version": "1.4.3",
+  "version": "2.0.0",
   "type": "module",
-  "description": "Multi-account OAuth login for omp (Oh My Pi) -- add and manage multiple accounts per provider from one place.",
+  "description": "Headless-friendly multi-account login for omp (Oh My Pi): add, label, switch and remove Claude / ChatGPT accounts in OMP's native credential pool.",
   "keywords": [
     "omp-package",
     "omp-extension",
     "oauth",
     "multi-account",
-    "codex",
     "anthropic",
-    "copilot",
-    "kimi",
-    "xai",
-    "gemini",
-    "minimax"
+    "codex"
   ],
   "license": "MIT",
-  "author": "Tuan Dinh <baotuan0.0@gmail.com>",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/tuandinh0801/omp-multi-auth.git"
-  },
   "files": [
     "extensions",
     "README.md"
@@ -29,14 +19,9 @@
   "scripts": {
     "test": "node tests/run-all.mjs"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "peerDependencies": {
-    "@oh-my-pi/pi-ai": "^19.3.0",
-    "@oh-my-pi/pi-catalog": "^19.3.0",
-    "@oh-my-pi/pi-coding-agent": "^19.3.0",
-    "@oh-my-pi/pi-tui": "^19.3.0"
+    "@oh-my-pi/pi-ai": ">=18.22.0",
+    "@oh-my-pi/pi-coding-agent": ">=18.22.0"
   },
   "omp": {
     "extensions": [

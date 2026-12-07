@@ -1,195 +1,62 @@
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@oh-my-pi/pi-coding-agent";
-import { loadGlobalConfig, parseEnvConfig, mergeConfigs, normalizeEntries, loadEffectiveConfig, formatAllowedProviderSummary, getProjectScopedProviderNames, findSelectableModelForProvider, getProviderDisplayName } from "./lib/config.ts";
-import { registerSub } from "./lib/providers.ts";
-import { handleSubsMenu, handleSubsList, handleSubsAdd, handleSubsRemove, handleSubsLogin, handleSubsLogout, handleSubsSwitch, handleSubsStatus } from "./lib/commands-subs.ts";
-import { handleSubsLimits, refreshQuotaStatusLine, invalidateStatusQuota } from "./lib/quota.ts";
-import { handlePresetActivate, handlePresetCreate, handlePresetList, handlePresetToggle, handlePresetRemove, handlePresetMenu } from "./lib/commands-preset.ts";
+import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
+import {
+	applyDefaults,
+	handleAdd,
+	handleDefault,
+	handleList,
+	handleMenu,
+	handleRemove,
+	handleRename,
+	handleSwitch,
+	updateStatus,
+} from "./lib/commands.ts";
 
-// ========================================================================
-// Extension entry point
-// ========================================================================
+const SUBCOMMANDS = ["add", "login", "switch", "use", "list", "default", "rename", "remove"];
 
-export default function multiSub(pi: ExtensionAPI) {
-
-	const config = loadGlobalConfig();
-	const envEntries = parseEnvConfig();
-	const all = normalizeEntries(mergeConfigs(config, envEntries));
-
-	// Register all subscriptions (always global)
-	for (const entry of all) {
-		registerSub(pi, entry);
-	}
-
-	let projectRestrictionSwitchInFlight = false;
-	const enforceProjectRestriction = async (
-		ctx: ExtensionContext | ExtensionCommandContext,
-		reason: "session" | "model" | "input",
-	): Promise<boolean> => {
-		if (projectRestrictionSwitchInFlight) return true;
-		const effective = loadEffectiveConfig(ctx.cwd);
-		const allowedSummary = formatAllowedProviderSummary(effective);
-		if (!allowedSummary) {
-			return true;
-		}
-		if (ctx.model && effective.allowedProviderNames?.includes(ctx.model.provider)) {
-			return true;
-		}
-
-		for (const providerName of getProjectScopedProviderNames(ctx, effective)) {
-			const model = findSelectableModelForProvider(ctx, providerName, ctx.model?.id);
-			if (!model) continue;
-
-			projectRestrictionSwitchInFlight = true;
-			try {
-				const success = await pi.setModel(model);
-				if (!success) continue;
-				const displayName = getProviderDisplayName(providerName, effective.subscriptions);
-				ctx.ui.notify(
-					`multi-auth: project restricted to ${allowedSummary}; switched to ${displayName} (${model.id}).`,
-					"info",
-				);
-				return true;
-			} finally {
-				projectRestrictionSwitchInFlight = false;
-			}
-		}
-
-		const currentModel = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : "the current model";
-		ctx.ui.notify(
-			`multi-auth: project restricted to ${allowedSummary}, but no authenticated allowed provider can serve ${currentModel}.`,
-			"warning",
-		);
-		return false;
-	};
-
-	// On session start, apply project restriction and show allowed providers.
-	pi.on("session_start", async (_event, ctx) => {
-		const effective = loadEffectiveConfig(ctx.cwd);
-		const allowedSummary = formatAllowedProviderSummary(effective);
-		if (allowedSummary) {
-			ctx.ui.setStatus("multi-auth", `allowed ${allowedSummary}`);
-		}
-
-		refreshQuotaStatusLine(ctx);
-		if ("setInterval" in ctx && typeof ctx.setInterval === "function") {
-			ctx.setInterval(() => refreshQuotaStatusLine(ctx), 60_000);
-		}
-
-		await enforceProjectRestriction(ctx, "session");
+export default function multiAuth(pi: ExtensionAPI) {
+	pi.on("session_start", (_event, ctx) => {
+		applyDefaults(ctx);
+		updateStatus(ctx);
 	});
-
-	pi.on("model_select", async (_event, ctx) => {
-		await enforceProjectRestriction(ctx, "model");
+	pi.on("session_switch", (_event, ctx) => {
+		applyDefaults(ctx);
+		updateStatus(ctx);
 	});
+	pi.on("model_select", (_event, ctx) => updateStatus(ctx));
+	pi.on("agent_end", (_event, ctx) => updateStatus(ctx));
 
-	pi.on("input", async (event, ctx) => {
-		if (event.text.trimStart().startsWith("/")) {
-			return { action: "continue" as const };
-		}
-		const ok = await enforceProjectRestriction(ctx, "input");
-		if (ok) {
-			refreshQuotaStatusLine(ctx);
-		}
-		return ok ? { action: "continue" as const } : { action: "handled" as const };
-	});
-
-	pi.on("agent_end", (_event, ctx) => {
-		if (ctx.model) {
-			invalidateStatusQuota(ctx.model.provider);
-		}
-		refreshQuotaStatusLine(ctx);
-	});
-	// Register /multi-auth command
 	pi.registerCommand("multi-auth", {
-		description: "Manage multi-account OAuth subscriptions and accounts",
+		description: "Manage multiple Claude / ChatGPT accounts (headless-friendly login, switch, label, remove)",
 		getArgumentCompletions: (prefix: string) => {
-			const subcommands = ["list", "add", "remove", "login", "logout", "switch", "status", "limits"];
-			const filtered = subcommands.filter((s) => s.startsWith(prefix));
-			return filtered.length > 0
-				? filtered.map((s) => ({ value: s, label: s }))
-				: null;
+			const hits = SUBCOMMANDS.filter((s) => s.startsWith(prefix));
+			return hits.length > 0 ? hits.map((s) => ({ value: s, label: s })) : null;
 		},
 		handler: async (args: string, ctx: ExtensionCommandContext) => {
-			const config = loadGlobalConfig();
-			const parts = args.trim().split(/\s+/).filter(Boolean);
-			const subcommand = (parts[0] || "").toLowerCase();
-			const rest = parts.slice(1).join(" ");
-			switch (subcommand) {
-				case "list":
-				case "ls":
-					return handleSubsList(pi, ctx, config);
+			const [sub = "", ...rest] = args.trim().split(/\s+/).filter(Boolean);
+			const arg = rest.join(" ") || undefined;
+			switch (sub.toLowerCase()) {
 				case "add":
-				case "new":
-					return handleSubsAdd(pi, ctx);
-				case "remove":
-				case "rm":
-				case "delete":
-					return handleSubsRemove(pi, ctx);
 				case "login":
-					return handleSubsLogin(ctx);
-				case "logout":
-					return handleSubsLogout(ctx);
-				case "switch":
-					return handleSubsSwitch(pi, ctx, rest || undefined);
-				case "status":
-				case "info":
-					return handleSubsStatus(ctx);
-				case "limits":
-				case "quota":
-				case "usage":
-					return handleSubsLimits(ctx);
-				default:
-					return handleSubsMenu(pi, ctx);
-			}
-		},
-	});
-
-	// Register /multi-auth-preset command
-	pi.registerCommand("multi-auth-preset", {
-		description: "Manage model presets across providers",
-		getArgumentCompletions: (prefix: string) => {
-			const subcommands = ["activate", "create", "list", "toggle", "remove"];
-			const filtered = subcommands.filter((s) => s.startsWith(prefix));
-			if (filtered.length > 0) {
-				return filtered.map((s) => ({ value: s, label: s }));
-			}
-			const config = loadGlobalConfig();
-			const presetNames = config.presets
-				.filter((p) => p.enabled && p.name.startsWith(prefix))
-				.map((p) => ({ value: p.name, label: p.name }));
-			return presetNames.length > 0 ? presetNames : null;
-		},
-		handler: async (args: string, ctx: ExtensionCommandContext) => {
-			const parts = args.trim().split(/\s+/).filter(Boolean);
-			const subcommand = (parts[0] || "").toLowerCase();
-			const rest = parts.slice(1).join(" ");
-			switch (subcommand) {
-				case "activate":
-				case "use":
-					return handlePresetActivate(pi, ctx, rest || undefined);
-				case "create":
 				case "new":
-					return handlePresetCreate(ctx);
+					return handleAdd(ctx, arg);
+				case "switch":
+				case "use":
+					return handleSwitch(ctx, arg);
 				case "list":
 				case "ls":
-					return handlePresetList(ctx);
-				case "toggle":
-					return handlePresetToggle(ctx);
+				case "status":
+					return handleList(ctx);
+				case "default":
+					return handleDefault(ctx, arg);
+				case "rename":
+				case "label":
+					return handleRename(ctx, arg);
 				case "remove":
 				case "rm":
-				case "delete":
-					return handlePresetRemove(ctx);
+				case "logout":
+					return handleRemove(ctx, arg);
 				default:
-					if (subcommand) {
-						const config = loadGlobalConfig();
-						const preset = config.presets.find(
-							(p) => p.name.toLowerCase() === subcommand && p.enabled,
-						);
-						if (preset) {
-							return handlePresetActivate(pi, ctx, preset.name);
-						}
-					}
-					return handlePresetMenu(pi, ctx);
+					return handleMenu(ctx);
 			}
 		},
 	});

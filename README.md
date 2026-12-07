@@ -9,10 +9,11 @@ Version 2 uses OMP's **native credential pool** instead. OMP 18.22 can already s
 ## Install
 
 ```bash
-omp install /path/to/omp-multi-auth      # links the directory
+omp install git:github.com/jpswensen/omp-multi-auth   # from GitHub
+omp install /path/to/omp-multi-auth                  # or link a local clone
 ```
 
-Restart omp afterwards.
+Restart omp afterwards. [GETTING-STARTED.md](GETTING-STARTED.md) walks through installing omp and signing in to Claude and ChatGPT.
 
 ## Commands
 

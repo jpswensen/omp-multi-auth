@@ -75,6 +75,8 @@ export interface AuthStorageLike {
 	};
 	sessions: {
 		pin(provider: string, sessionId: string, credentialId: number, options?: { restoredAtMs?: number }): boolean;
+		/** Copy one session's account choices onto another; returns how many providers were copied. */
+		inherit(sourceSessionId: string, targetSessionId: string): number;
 		/** The credential serving the session, API keys included (OMP ≥ 19). */
 		sticky?(provider: string, sessionId: string | undefined): { type: string; credentialId?: number } | undefined;
 	};

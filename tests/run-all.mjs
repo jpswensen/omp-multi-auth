@@ -1,5 +1,5 @@
 // Runs the unit tests (`*.test.ts`, no omp needed) and, with --host, the host tests
-// (`*_check.py`: drive `omp --mode rpc`; need omp on PATH and network).
+// (`*_check.py`: run omp; need it on PATH, and network except for the vibe one).
 //   node tests/run-all.mjs [--host]                 node >= 22.18 runs the TypeScript directly
 //   BUN_BE_BUN=1 omp tests/run-all.mjs [--host]     no node: the omp binary doubles as bun
 import { readdirSync } from "node:fs";

@@ -1,6 +1,7 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@oh-my-pi/pi-coding-agent";
 import {
 	applyDefaults,
+	followParent,
 	handleAdd,
 	handleDefault,
 	handleLimits,
@@ -18,6 +19,8 @@ const STATUS_REFRESH_MS = 60_000;
 export default function multiAuth(pi: ExtensionAPI) {
 	let statusTimer: Timer | undefined;
 	pi.on("session_start", (_event, ctx) => {
+		// The parent's choice comes first: defaults only fill what it has not chosen.
+		followParent(ctx);
 		applyDefaults(ctx);
 		updateStatus(ctx);
 		// Quota changes while idle too (other sessions, window resets).
@@ -28,6 +31,8 @@ export default function multiAuth(pi: ExtensionAPI) {
 		applyDefaults(ctx);
 		updateStatus(ctx);
 	});
+	pi.on("before_agent_start", (_event, ctx) => followParent(ctx));
+	pi.on("turn_start", (_event, ctx) => followParent(ctx));
 	pi.on("model_select", (_event, ctx) => updateStatus(ctx));
 	pi.on("agent_end", (_event, ctx) => updateStatus(ctx));
 

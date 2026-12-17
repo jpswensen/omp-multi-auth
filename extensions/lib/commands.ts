@@ -15,6 +15,7 @@ import {
 	type AuthStorageLike,
 } from "./accounts.ts";
 import { isRemoteSession, runLogin } from "./login.ts";
+import { spawningSessionId } from "./parent.ts";
 import {
 	findAccountReport,
 	formatAge,
@@ -572,6 +573,17 @@ export function updateStatus(ctx: ExtensionContext): void {
 				// Slow or failed read: keep the last known quota; the next refresh retries.
 			},
 		);
+}
+
+/**
+ * Put a subagent on the accounts its parent is using. OMP does this for `task` subagents but
+ * not for vibe workers (19.7.0), which would otherwise each pick an account of their own.
+ * Runs before every turn so that a later `/multi-auth switch` in the parent reaches them too.
+ */
+export function followParent(ctx: ExtensionContext): void {
+	const sid = sessionId(ctx);
+	const parent = spawningSessionId(ctx.sessionManager.getSessionFile(), ctx.sessionManager.getHeader()?.parentSession);
+	if (sid && parent) authStorage(ctx).sessions.inherit(parent, sid);
 }
 
 /** Pin each provider's default account onto a session that hasn't picked one yet. */

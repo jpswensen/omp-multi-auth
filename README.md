@@ -65,6 +65,7 @@ An account is **blocked** when the provider says the window is exhausted, **low*
 * With no pin, OMP chooses an account by remaining quota and fails over automatically on rate limits.
 * `switch` pins an account to the session. OMP keeps that account unless it becomes unavailable (for example, hard-rate-limited).
 * `default` re-applies a pin when each new session starts.
+* Subagents, vibe workers included, use the accounts their parent session is using, and follow a later `switch` at their next turn. OMP (19.7.0) does this for `task` subagents only; without the plugin each vibe worker picks its own account. Failover on rate limits still applies, so a worker can move to another stored account when the chosen one is exhausted.
 
 ## Files
 
@@ -83,12 +84,13 @@ node tests/run-all.mjs --host             # plus the host tests below
 BUN_BE_BUN=1 omp tests/run-all.mjs --host # same, without node: the omp binary doubles as bun
 ```
 
-The host tests drive `/multi-auth` over `omp --mode rpc` in a throwaway agent dir:
+The host tests run omp in a throwaway agent dir:
 
 * `rpc_paste_login_check.py [provider …]` (default `anthropic openai-codex`) simulates SSH and checks that the sign-in URL is shown, a paste prompt appears, and a pasted redirect URL reaches the provider's token endpoint, which rejects the fake code as expected. Needs network.
+* `vibe_account_check.py` runs the TUI in `tmux` against a local mock of the Codex API with two fake accounts, spawns a vibe worker and checks which account serves it. No network or real account.
 * `rpc_api_key_check.py` adds two OpenAI keys, checks that `list` shows them masked and labelled and that no key reaches `multi-auth.json`, removes one, and runs `limits`.
 
-Requirements: `omp` and `python3` on PATH.
+Requirements: `omp` and `python3` on PATH; `vibe_account_check.py` also needs `tmux` (skipped without it).
 
 ## Dropped from v1
 
